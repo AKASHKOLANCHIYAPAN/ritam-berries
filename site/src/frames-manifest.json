@@ -1,0 +1,26 @@
+{
+  "desktop": {
+    "count": 81,
+    "quality": 80,
+    "total_mb": 2.96,
+    "size": [
+      1280,
+      720
+    ]
+  },
+  "mobile": {
+    "count": 61,
+    "quality": 80,
+    "total_mb": 1.37,
+    "size": [
+      720,
+      1280
+    ]
+  },
+  "stills": [
+    "/stills/ch1.webp",
+    "/stills/ch2.webp",
+    "/stills/ch3.webp",
+    "/stills/ch4.webp"
+  ]
+}

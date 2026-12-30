@@ -1,0 +1,8 @@
+renders/
+site/node_modules/
+site/dist/
+blender/*.blend1
+blender/renders_gate1/
+__pycache__/
+*.pyc
+mcp-1.0.3.zip
