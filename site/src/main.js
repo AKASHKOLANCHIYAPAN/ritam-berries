@@ -56,6 +56,7 @@ function initScrollFilm() {
   let targetFrame = 0;
   let smoothFrame = 0;
   let lastDrawnIdx = -1;
+  let lastMobileKey = '';
   let rafId = null;
   let cssWidth = window.innerWidth;
   let cssHeight = window.innerHeight;
@@ -68,6 +69,7 @@ function initScrollFilm() {
     canvas.height = Math.round(cssHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lastDrawnIdx = -1;
+    lastMobileKey = '';
     drawNearest(Math.round(smoothFrame));
   }
 
@@ -80,29 +82,83 @@ function initScrollFilm() {
     return -1;
   }
 
+  // Smooth mobile-only 60fps choreography (scale + horizontal/vertical slide) so the
+  // berry feels big, fluid, and dances alongside the text like desktop mode.
+  // Desktop mode remains 100% untouched.
+  const MOBILE_FRAMING_KEYS = [
+    // [progress, scale, anchorX, anchorY]
+    [0.00, 1.82, 0.56, 0.430],
+    [0.12, 1.74, 0.52, 0.430],
+    [0.23, 1.62, 0.48, 0.415],
+    [0.32, 1.36, 0.44, 0.405],
+    [0.40, 1.24, 0.42, 0.395],
+    [0.46, 1.48, 0.47, 0.425],
+    [0.50, 1.78, 0.50, 0.450],
+    [0.58, 1.74, 0.50, 0.455],
+    [0.67, 1.68, 0.50, 0.460],
+    [0.75, 1.64, 0.50, 0.460],
+    [0.83, 1.20, 0.50, 0.445],
+    [0.90, 1.00, 0.50, 0.445],
+    [1.00, 1.42, 0.50, 0.465],
+  ];
+
+  function mobileFraming(progress) {
+    const p = Math.max(0, Math.min(1, progress));
+    for (let i = 0; i < MOBILE_FRAMING_KEYS.length - 1; i++) {
+      const [p0, s0, x0, y0] = MOBILE_FRAMING_KEYS[i];
+      const [p1, s1, x1, y1] = MOBILE_FRAMING_KEYS[i + 1];
+      if (p <= p1) {
+        const t = (p - p0) / Math.max(1e-6, p1 - p0);
+        const e = t * t * (3 - 2 * t);
+        return {
+          scale: s0 + (s1 - s0) * e,
+          anchorX: x0 + (x1 - x0) * e,
+          anchorY: y0 + (y1 - y0) * e,
+        };
+      }
+    }
+    const last = MOBILE_FRAMING_KEYS[MOBILE_FRAMING_KEYS.length - 1];
+    return { scale: last[1], anchorX: last[2], anchorY: last[3] };
+  }
+
   function drawNearest(idx) {
     const useIdx = findNearestLoaded(Math.max(0, Math.min(total - 1, idx)));
     if (useIdx < 0) return;
-    if (useIdx === lastDrawnIdx) return;
+
+    const progress = total > 1 ? smoothFrame / (total - 1) : 0;
+    const isMobile = set.name === 'mobile';
+    const mobileKey = isMobile ? `${useIdx}:${progress.toFixed(4)}` : '';
+    if (isMobile ? mobileKey === lastMobileKey : useIdx === lastDrawnIdx) return;
 
     const img = images[useIdx];
     ctx.clearRect(0, 0, cssWidth, cssHeight);
 
-    // Contain scaling preserves the carefully composed studio margins & transparent alpha!
     const imgAspect = img.naturalWidth / img.naturalHeight;
     const viewAspect = cssWidth / cssHeight;
-    let drawW;
-    let drawH;
+    let baseW;
+    let baseH;
     if (viewAspect > imgAspect) {
-      drawH = cssHeight;
-      drawW = drawH * imgAspect;
+      baseH = cssHeight;
+      baseW = baseH * imgAspect;
     } else {
-      drawW = cssWidth;
-      drawH = drawW / imgAspect;
+      baseW = cssWidth;
+      baseH = baseW / imgAspect;
     }
-    const dx = (cssWidth - drawW) * 0.5;
-    const dy = (cssHeight - drawH) * 0.5;
-    ctx.drawImage(img, dx, dy, drawW, drawH);
+
+    if (isMobile) {
+      const { scale, anchorX, anchorY } = mobileFraming(progress);
+      const drawW = baseW * scale;
+      const drawH = baseH * scale;
+      // Slide & zoom smoothly at 60fps around the strawberry's natural vertical center
+      const dx = cssWidth * anchorX - drawW * 0.5;
+      const dy = cssHeight * anchorY - drawH * 0.36;
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+      lastMobileKey = mobileKey;
+    } else {
+      const dx = (cssWidth - baseW) * 0.5;
+      const dy = (cssHeight - baseH) * 0.5;
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+    }
     lastDrawnIdx = useIdx;
   }
 
@@ -122,14 +178,14 @@ function initScrollFilm() {
 
   function tick() {
     const diff = targetFrame - smoothFrame;
-    if (Math.abs(diff) < 0.04) {
+    if (Math.abs(diff) < 0.02) {
       smoothFrame = targetFrame;
     } else {
       smoothFrame += diff * 0.16;
     }
     drawNearest(Math.round(smoothFrame));
 
-    if (Math.abs(targetFrame - smoothFrame) >= 0.04) {
+    if (Math.abs(targetFrame - smoothFrame) >= 0.02) {
       rafId = requestAnimationFrame(tick);
     } else {
       rafId = null;
@@ -169,9 +225,9 @@ function initScrollFilm() {
         if (loadedCount === total && loadIndicator) {
           loadIndicator.classList.add('is-done');
         }
-        // Immediately paint first frame or refine current view
         if (idx === 0 || lastDrawnIdx === -1 || Math.abs(idx - Math.round(smoothFrame)) < 8) {
           lastDrawnIdx = -1;
+          lastMobileKey = '';
           drawNearest(Math.round(smoothFrame));
         }
         resolve();
@@ -180,7 +236,6 @@ function initScrollFilm() {
     });
   }
 
-  // Kick frame 1 at once, then stream remaining frames with bounded concurrency (6)
   (async () => {
     const first = queue.shift();
     if (first !== undefined) {
