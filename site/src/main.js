@@ -131,6 +131,7 @@ function initScrollFilm() {
     if (isMobile ? mobileKey === lastMobileKey : useIdx === lastDrawnIdx) return;
 
     const img = images[useIdx];
+    if (!img.naturalWidth || !img.naturalHeight) return;
     ctx.clearRect(0, 0, cssWidth, cssHeight);
 
     const imgAspect = img.naturalWidth / img.naturalHeight;
@@ -157,7 +158,7 @@ function initScrollFilm() {
     } else {
       const dx = (cssWidth - baseW) * 0.5;
       const dy = (cssHeight - baseH) * 0.5;
-      ctx.drawImage(img, dx, dy, drawW, drawH);
+      ctx.drawImage(img, dx, dy, baseW, baseH);
     }
     lastDrawnIdx = useIdx;
   }
